@@ -155,6 +155,45 @@ test('regular RTP rejects foreign sessions/devices and reports registration reje
 	assert.equal(h.instance.liveStateKeepaliveTimer, undefined)
 })
 
+function readsWithoutRegistration(h) {
+	identity(h)
+	h.reply([0x43, 3, 1, 6, 3, 1, 3, 1, 3])
+	h.reply([0x43, 3, 1, 9, 3, 1, 6, 2, ...Buffer.from('Test')])
+	h.reply([0x43, 3, 1, 6, 3, 1, 3, 4, 1])
+}
+
+test('a device that never answers notification registration is logged once, not every 3 seconds', (t) => {
+	const h = harness(t)
+	const logs = []
+	h.instance.log = (level, message) => logs.push(`${level}: ${message}`)
+	readsWithoutRegistration(h)
+	for (let cycle = 0; cycle < 3; cycle++) {
+		t.mock.timers.tick(3000) // registration times out
+		const before = h.sent.length
+		h.instance.pendingStateReads.add('preset')
+		h.instance.finishStateRead('preset') // the next periodic status read completes
+		assert.ok(h.sent.length > before, 'registration is still retried after a timeout')
+	}
+	assert.equal(logs.filter((line) => /registration timed out/.test(line)).length, 1)
+	assert.equal(logs.filter((line) => /live monitoring disabled/.test(line)).length, 1)
+})
+
+test('after the device rejects notification registration it is not asked again on every status read', (t) => {
+	const h = harness(t)
+	const logs = []
+	h.instance.log = (level, message) => logs.push(`${level}: ${message}`)
+	readsWithoutRegistration(h)
+	h.reply([0x40, 0, 0x11, 0, 0x13])
+	assert.match(h.instance.state.stateMonitoring, /rejected/)
+	const before = h.sent.length
+	for (let cycle = 0; cycle < 3; cycle++) {
+		h.instance.pendingStateReads.add('preset')
+		h.instance.finishStateRead('preset')
+	}
+	assert.equal(h.sent.length, before, 'no further registration attempts')
+	assert.equal(logs.filter((line) => /rejected/.test(line)).length, 1)
+})
+
 test('regular RTP resets cached state and notification identity on reconnect', (t) => {
 	const h = harness(t)
 	initialState(h)
@@ -314,6 +353,19 @@ test('regular RTP preset feedback waits for device confirmation after a Companio
 	// The device reports 2: do not echo the requested preset 1.
 	h.reply([0x43, 3, 1, 6, 3, 1, 3, 1, 2])
 	assert.equal(h.instance.state.currentPreset, 2)
+})
+
+test('outside regular RTP monitoring, Recall preset drops the previous preset name', (t) => {
+	const h = harness(t, false)
+	Object.assign(h.instance.state, { currentPreset: 2, currentPresetName: 'Verse' })
+	h.instance.recallPreset(3)
+	assert.deepEqual(h.userPackets.at(-1), [0xc0, 2])
+	assert.equal(h.instance.state.currentPreset, 3)
+	assert.equal(h.instance.state.currentPresetName, '')
+	// Recalling the preset that is already active keeps its known name.
+	h.instance.state.currentPresetName = 'Chorus'
+	h.instance.recallPreset(3)
+	assert.equal(h.instance.state.currentPresetName, 'Chorus')
 })
 
 test('incoming Program Change traffic cannot confirm the active preset in regular RTP mode', (t) => {

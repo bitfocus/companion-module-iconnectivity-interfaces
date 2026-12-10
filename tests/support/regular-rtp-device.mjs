@@ -23,14 +23,18 @@ export function allocatePort() {
 
 /** Creates a module instance whose Companion host calls are recorded. */
 export function createModule() {
-	const record = { statuses: [], variables: {}, feedbackChecks: 0, actionDefinitions: 0 }
+	const record = { statuses: [], variables: {}, variableWrites: 0, feedbackChecks: 0, actionDefinitions: 0 }
 	const context = new Proxy(
 		{ id: 'test', _isInstanceContext: true },
 		{
 			get(target, key) {
 				if (key in target) return target[key]
 				if (key === 'updateStatus') return (status, message) => record.statuses.push({ status, message })
-				if (key === 'setVariableValues') return (values) => Object.assign(record.variables, values)
+				if (key === 'setVariableValues')
+					return (values) => {
+						record.variableWrites++
+						Object.assign(record.variables, values)
+					}
 				if (key === 'checkAllFeedbacks') return () => record.feedbackChecks++
 				if (key === 'setActionDefinitions') return () => record.actionDefinitions++
 				return () => {}
