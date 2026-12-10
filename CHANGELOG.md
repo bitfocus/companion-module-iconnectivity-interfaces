@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2 (unreleased, in testing)
+
+Reliability fixes from the Bitfocus review of 1.0.0. Normal use with your equipment should look the same.
+
+- Saving the connection settings no longer leaves the connection failed when a fixed local RTP port is set (Initiator local port or Responder port).
+- After **Recall preset** outside the default monitoring mode, the preset name no longer shows the previous preset's name.
+- The module starts and its settings open on computers without a working USB MIDI system (for example Linux without ALSA); RTP-MIDI keeps working and the USB port lists are simply empty.
+- Much less work for Companion when MIDI Clock or other MIDI streams in: variables are no longer republished for every network packet.
+- When an interface does not answer or refuses live notifications, the log no longer repeats the same lines every 3 seconds, and a refusal is not retried until the connection restarts.
+- Upgrading old settings keeps a custom configuration port instead of resetting it to 5002.
+
 ## 1.0.1 (2026-11-12)
 
 Changes requested in the Bitfocus review of 1.0.0. No change to how the module works with your equipment.
