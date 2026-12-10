@@ -93,7 +93,7 @@ One test file: `yarn build && node --test tests/<name>.test.mjs`. To run it for 
 - The download page published 1.0.1 as Latest on 2026-11-18.
 - 1.0.x has the same module code as 0.15.3, which the owner ran in live use without issues.
 
-**Trusted for live use (Production):** 1.0.1, confirmed by the owner on 2026-11-19. **Candidate:** the 1.0.2 test builds (`1.0.2-test.N` on the download page): reliability fixes M1, M2, L1, L2, L4 and L6, waiting for the owner's live test.
+**Trusted for live use (Production):** 1.0.2, tested and approved by the owner on 2026-12-10 (as test build 1.0.2-test.2). Candidate: none.
 
 **Working:**
 
@@ -113,7 +113,7 @@ One test file: `yarn build && node --test tests/<name>.test.mjs`. To run it for 
 - PlayAUDIO12 failover.
 - Full routing, meters and audio control are not implemented.
 
-**Known bugs (from the 1.0.0 review, not blocking):** M1, M2, L1, L2, L4 and L6 are fixed in the 1.0.2 Candidate (each with a test that fails on 1.0.1). Still open:
+**Known bugs (from the 1.0.0 review, not blocking):** M1, M2, L1, L2, L4 and L6 are fixed in 1.0.2 (each with a test that fails on 1.0.1). Still open:
 
 - M3: legacy snapshot/Scene type uses numeric ids (changing them needs an upgrade script, since 1.0.x is published).
 - L3: the Scene 1/2 translation is applied to PlayAUDIO12.

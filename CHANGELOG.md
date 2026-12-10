@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.2 (unreleased, in testing)
+## 1.0.2 (2026-12-10)
 
-Reliability fixes from the Bitfocus review of 1.0.0. Normal use with your equipment should look the same.
+Reliability fixes from the Bitfocus review of 1.0.0. Tested by the owner on PlayAUDIO1U and mioXM (test build 1.0.2-test.2); normal use looks the same as 1.0.1.
 
 - Saving the connection settings no longer leaves the connection failed when a fixed local RTP port is set (Initiator local port or Responder port).
 - After **Recall preset** outside the default monitoring mode, the preset name no longer shows the previous preset's name.
