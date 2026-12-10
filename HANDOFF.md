@@ -2,6 +2,28 @@
 
 Each entry: date, tool, what changed, what is half-finished, what to do next, decisions made.
 
+## 2026-12-10 (later) · Claude Code
+
+**What changed**
+
+- The owner tested `1.0.2-test.2` and approved it ("It all works").
+- `package.json` and the manifest are set to **1.0.2**; on merge, `store-tag.yaml` tags `v1.0.2`.
+- Production is now 1.0.2. `CHANGELOG.md`, `WHATS_NEW.md`, `AGENTS.md` and `STATUS.md` are updated to match.
+
+**Half-finished**
+
+- The owner still has to submit `v1.0.2` in the Bitfocus Developer Portal.
+- Still open from the review: M3, L3, L5, L7.
+
+**Next**
+
+1. Owner: Developer Portal → My Connections → iConnectivity Interfaces → Submit Version → v1.0.2.
+2. Later: M3 (with an upgrade script), L3, L5 and L7, then the recovery/endurance checklist.
+
+**Decisions**
+
+- Production is 1.0.2.
+
 ## 2026-12-10 · Claude Code
 
 **What changed**
