@@ -12,6 +12,13 @@ test('upgrades responder configurations to a fixed Companion RTP-MIDI port', () 
 	assert.equal(fixedPort.updatedConfig.responderPort, 5010)
 })
 
+test('the first upgrade keeps a custom configuration port', () => {
+	const custom = UpgradeScripts[0]({}, { config: { role: 'initiator', configRemotePort: 6002 } })
+	assert.equal(custom.updatedConfig.configRemotePort, 6002)
+	const missing = UpgradeScripts[0]({}, { config: { role: 'initiator' } })
+	assert.equal(missing.updatedConfig.configRemotePort, 5002)
+})
+
 test('upgrades experimental settings to automatic monitoring without changing ports or channels', () => {
 	for (const regularRtpMonitoring of [true, false, undefined]) {
 		const original = {

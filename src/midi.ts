@@ -1,17 +1,29 @@
-import * as Midi from '@julusian/midi'
+// The lazy entry does not load the native USB MIDI library until it is used, so RTP-MIDI
+// keeps working on hosts without one (for example Linux without ALSA).
+import * as Midi from '@julusian/midi/lazy'
 
+/** Local USB MIDI input names, or none when the host has no usable MIDI system. */
 export function listInputs(): string[] {
-	const input = new Midi.Input()
-	const names = Array.from({ length: input.getPortCount() }, (_, i) => input.getPortName(i))
-	input.closePort()
-	return uniqueNames(names)
+	try {
+		const input = new Midi.Input()
+		const names = Array.from({ length: input.getPortCount() }, (_, i) => input.getPortName(i))
+		input.closePort()
+		return uniqueNames(names)
+	} catch {
+		return []
+	}
 }
 
+/** Local USB MIDI output names, or none when the host has no usable MIDI system. */
 export function listOutputs(): string[] {
-	const output = new Midi.Output()
-	const names = Array.from({ length: output.getPortCount() }, (_, i) => output.getPortName(i))
-	output.closePort()
-	return uniqueNames(names)
+	try {
+		const output = new Midi.Output()
+		const names = Array.from({ length: output.getPortCount() }, (_, i) => output.getPortName(i))
+		output.closePort()
+		return uniqueNames(names)
+	} catch {
+		return []
+	}
 }
 
 function uniqueNames(names: string[]): string[] {
@@ -28,16 +40,21 @@ export class MidiTransport {
 
 	open(inputName: string, outputName: string, onMessage: (bytes: number[]) => void): boolean {
 		this.close()
-		this.input = new Midi.Input()
-		this.output = new Midi.Output()
-		this.input.ignoreTypes(false, false, false)
 		const inputIndex = listInputs().indexOf(inputName)
 		const outputIndex = listOutputs().indexOf(outputName)
 		if (inputIndex < 0 || outputIndex < 0) return false
-		this.input.openPort(inputIndex)
-		this.output.openPort(outputIndex)
-		this.input.on('message', (_delta: number, bytes: number[]) => onMessage(bytes))
-		return this.input.isPortOpen() && this.output.isPortOpen()
+		try {
+			this.input = new Midi.Input()
+			this.output = new Midi.Output()
+			this.input.ignoreTypes(false, false, false)
+			this.input.openPort(inputIndex)
+			this.output.openPort(outputIndex)
+			this.input.on('message', (_delta: number, bytes: number[]) => onMessage(bytes))
+			return this.input.isPortOpen() && this.output.isPortOpen()
+		} catch {
+			this.close()
+			return false
+		}
 	}
 
 	send(bytes: number[]): void {

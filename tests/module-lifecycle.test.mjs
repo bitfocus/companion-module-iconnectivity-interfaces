@@ -52,6 +52,24 @@ test('reports Connecting immediately after reconfiguring to an unreachable inter
 	}
 })
 
+test('saving settings with a fixed local RTP port reconnects instead of failing to bind', async () => {
+	const localPort = allocatePort()
+	const setup = await startMonitored({}, { localPort })
+	try {
+		assert.equal(setup.lastStatus().status, 'ok')
+		await setup.instance.configUpdated(moduleConfig({ remotePort: setup.device.port, localPort, presetChannel: 2 }))
+		assert.equal(setup.record.variables.online, false, 'saving settings restarts the connection')
+		await waitFor(
+			() => setup.record.variables.online === true && setup.lastStatus().status === 'ok',
+			7000,
+			'reconnection on the same fixed local port',
+		)
+		assert.doesNotMatch(setup.lastStatus().message ?? '', /EADDRINUSE/)
+	} finally {
+		await stop(setup)
+	}
+})
+
 test('periodic status reads do not rebuild the Companion surface', async () => {
 	const setup = await startMonitored()
 	try {
@@ -78,6 +96,23 @@ test('a notification and a Program Change in one RTP packet are both delivered',
 		await waitFor(() => setup.record.variables.current_scene === 'A', 2000, 'Scene A notification')
 		await waitFor(() => setup.record.variables.midi_in_count === count + 1, 2000, 'Program Change')
 		assert.equal(setup.record.variables.lastMessage, 'program_5_9')
+	} finally {
+		await stop(setup)
+	}
+})
+
+test('a burst of incoming MIDI Clock does not republish every variable for each packet', async () => {
+	const setup = await startMonitored({}, { receiveMidiClock: false })
+	try {
+		await sleep(300) // let start-up publications settle
+		const writes = setup.record.variableWrites
+		for (let i = 0; i < 50; i++) setup.device.session.send([0xf8])
+		await waitFor(() => setup.instance.state.lastSeen > 0, 1000, 'clock packets')
+		await sleep(300)
+		assert.ok(
+			setup.record.variableWrites - writes < 10,
+			`expected a handful of variable updates, got ${setup.record.variableWrites - writes}`,
+		)
 	} finally {
 		await stop(setup)
 	}

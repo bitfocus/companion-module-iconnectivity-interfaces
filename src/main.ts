@@ -207,6 +207,14 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	private lastMidiDropWarningAt = 0
 	private lastMidiInputStateSignature = ''
 	private lifecycleGeneration = 0
+	// Resolves once every transport closed so far has released its UDP ports, so a
+	// reconnect on a fixed local port never binds before the old sockets are gone.
+	private transportsClosed: Promise<void> = Promise.resolve()
+	// Live-notification problems already logged since the last (re)connection or success,
+	// so the 3-second status re-read does not repeat the same log lines all day.
+	private loggedMonitoringProblems?: Set<string>
+	// The device definitely refused live notifications on this connection: stop asking.
+	private notificationRegistrationRejected = false
 	private detectedProfile?: CapabilityProfile
 	private deviceModelMismatch = false
 
@@ -237,6 +245,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		for (const timer of this.noteReleaseTimers) clearTimeout(timer)
 		this.noteReleaseTimers.clear()
 		this.closeTransport()
+		await this.transportsClosed
 		this.networkConnected = false
 		this.configNetworkConnected = false
 	}
@@ -316,7 +325,11 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		this.identityAttemptAt = 0
 		this.pendingStateReads.clear()
 		this.regularStateReadTransactions.clear()
+		this.loggedMonitoringProblems = undefined
+		this.notificationRegistrationRejected = false
 		this.closeTransport()
+		await this.transportsClosed
+		if (generation !== this.lifecycleGeneration) return
 		this.state.online = false
 		this.state.address = { productId: 0, serial: 0 }
 		this.detectedProfile = undefined
@@ -397,13 +410,19 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 					const connectionChanged = status.connected !== this.networkConnected
 					const justConnected = status.connected && !this.networkConnected
 					this.networkConnected = status.connected
+					// The session reports status after every data packet (up to ~50 a second with MIDI
+					// Clock); only republish variables when something they show has changed.
+					const diagnosticsChanged =
+						this.state.rtpPeerAddress !== status.peerAddress ||
+						this.state.rtpReconnectAttempts !== status.reconnectAttempts ||
+						this.state.rtpLastDisconnectReason !== status.lastDisconnectReason
 					this.state.lastSeen = status.lastSeen
 					this.state.rtpPeerAddress = status.peerAddress
 					this.state.rtpReconnectAttempts = status.reconnectAttempts
 					this.state.rtpLastDisconnectReason = status.lastDisconnectReason
 					if (justConnected) this.state.rtpLastConnectedAt = Date.now()
 					if (connectionChanged) this.updateNetworkStatus()
-					else this.publishState(false)
+					else if (diagnosticsChanged) this.publishState(false)
 					if (this.usesRegularRtpMonitoring()) {
 						if (connectionChanged && !status.connected) this.resetRegularRtpMonitoring()
 						if (justConnected) this.beginRegularRtpMonitoring()
@@ -415,7 +434,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 					}
 				})
 				await transport.open()
-				if (this.networkTransport !== transport || generation !== this.lifecycleGeneration) transport.close()
+				if (this.networkTransport !== transport || generation !== this.lifecycleGeneration) void transport.close()
 			} else {
 				this.usbTransport = new MidiTransport()
 				if (!this.usbTransport.open(this.config.inputPort, this.config.outputPort, (bytes) => this.receive(bytes))) {
@@ -463,6 +482,8 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		this.notificationRegistrationTransaction = undefined
 		this.liveStateKeepaliveTimer = undefined
 		this.liveStateMonitoringActive = false
+		this.loggedMonitoringProblems = undefined
+		this.notificationRegistrationRejected = false
 		this.pendingStateReads.clear()
 		this.regularStateReadTransactions.clear()
 		this.notificationClasses = []
@@ -529,7 +550,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		try {
 			await transport.open()
 			if (this.configNetworkTransport !== transport || generation !== this.lifecycleGeneration) {
-				transport.close()
+				void transport.close()
 				return
 			}
 			this.configConnectTimeout = setTimeout(() => {
@@ -549,7 +570,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			}, 10000)
 		} catch (error) {
 			if (this.configNetworkTransport === transport) this.configNetworkTransport = undefined
-			transport.close()
+			void transport.close()
 			if (generation === this.lifecycleGeneration) {
 				this.configRetryAt = Date.now() + 30000
 				this.log('warn', `Configuration session could not open: ${String(error)}`)
@@ -573,7 +594,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		if (!transport) return
 		this.configNetworkTransport = undefined
 		this.configNetworkConnected = false
-		transport.close()
+		void transport.close()
 		this.updateNetworkStatus()
 	}
 
@@ -651,8 +672,8 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 				return
 			}
 			this.state.stateMonitoring = 'Regular RTP: status reads succeeded; live monitoring disabled'
-			this.log('info', this.state.stateMonitoring)
-			this.startLiveStateMonitoring()
+			this.logMonitoringProblemOnce('info', this.state.stateMonitoring)
+			if (!this.notificationRegistrationRejected) this.startLiveStateMonitoring()
 			return
 		}
 		if (this.startLiveStateMonitoring()) return
@@ -663,6 +684,14 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			this.configReleaseTimer = undefined
 			this.releaseConfigurationTransport(transport)
 		}, 100)
+	}
+
+	/** Logs a live-monitoring problem once until monitoring succeeds or the connection restarts. */
+	private logMonitoringProblemOnce(level: 'info' | 'warn', message: string): void {
+		this.loggedMonitoringProblems ??= new Set()
+		if (this.loggedMonitoringProblems.has(message)) return
+		this.loggedMonitoringProblems.add(message)
+		this.log(level, message)
 	}
 
 	private startLiveStateMonitoring(): boolean {
@@ -679,7 +708,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		]
 		if (!classes.length) {
 			this.state.stateMonitoring = 'Device did not report live notification support'
-			this.log('warn', 'The device did not report support for live preset/Scene notifications')
+			this.logMonitoringProblemOnce('warn', 'The device did not report support for live preset/Scene notifications')
 			return false
 		}
 		const transaction = this.nextTngTransaction()
@@ -691,7 +720,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 				this.notificationRegistrationTimer = undefined
 				this.notificationRegistrationTransaction = undefined
 				this.state.stateMonitoring = 'Regular RTP: notification registration timed out'
-				this.log('warn', this.state.stateMonitoring)
+				this.logMonitoringProblemOnce('warn', this.state.stateMonitoring)
 				this.publishState()
 			}, 3000)
 		}
@@ -708,6 +737,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			this.sendMidi(pingMessage(this.state.address, this.tngSession, this.nextTngTransaction()), true)
 		}, keepaliveMs)
 		this.liveStateMonitoringActive = true
+		this.loggedMonitoringProblems = undefined
 		this.state.stateMonitoring = this.usesRegularRtpMonitoring()
 			? 'Regular RTP: live notifications registered'
 			: 'Configuration RTP: live monitoring enabled'
@@ -981,6 +1011,8 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			this.state.currentMixerSnapshot = 0
 			this.state.stateMonitoring = 'Regular RTP: confirming preset recall'
 		} else {
+			// The cached name belongs to the previous preset; show "Preset N" until the device reports the new name.
+			if (this.state.currentPreset !== value) this.state.currentPresetName = ''
 			this.state.currentPreset = value
 			if (this.state.profile?.mixerSnapshots) this.state.currentMixerSnapshot = 1
 		}
@@ -1352,7 +1384,8 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 			if (message.content[4] === 0) this.enableLiveStateMonitoring()
 			else {
 				this.state.stateMonitoring = `Regular RTP: notification registration rejected (error ${message.content[4]})`
-				this.log('warn', this.state.stateMonitoring)
+				this.notificationRegistrationRejected = true
+				this.logMonitoringProblemOnce('warn', this.state.stateMonitoring)
 			}
 			this.publishState()
 			return
@@ -1607,8 +1640,8 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		if (this.configReleaseTimer) clearTimeout(this.configReleaseTimer)
 		this.configReleaseTimer = undefined
 		this.usbTransport?.close()
-		this.networkTransport?.close()
-		this.configNetworkTransport?.close()
+		const closing = [this.networkTransport?.close(), this.configNetworkTransport?.close()]
+		this.transportsClosed = Promise.all([this.transportsClosed, ...closing]).then(() => undefined)
 		this.usbTransport = undefined
 		this.networkTransport = undefined
 		this.configNetworkTransport = undefined

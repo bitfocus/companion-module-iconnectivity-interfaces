@@ -2,6 +2,35 @@
 
 Each entry: date, tool, what changed, what is half-finished, what to do next, decisions made.
 
+## 2026-12-10 · Claude Code
+
+**What changed**
+
+- Fixed six of the non-blocking findings from the Bitfocus 1.0.0 review, each with a test that fails on 1.0.1 and passes now:
+  - M1: fixed-local-port reconnect after saving settings;
+  - M2: stale preset name after a recall outside regular-RTP monitoring;
+  - L1: repeated live-monitoring log lines;
+  - L2: every RTP packet republished all variables;
+  - L4: the module could not start without ALSA;
+  - L6: the upgrade reset a custom configuration port.
+- 110 tests pass. `package.json` stays at 1.0.1, so the download page publishes this as `1.0.2-test.N`.
+- Records updated: `CHANGELOG.md` (1.0.2 unreleased), `WHATS_NEW.md`, `AGENTS.md`, `STATUS.md` (Candidate and testing scope).
+
+**Half-finished**
+
+- The 1.0.2 Candidate needs the owner's live test (scope in `STATUS.md`).
+- Still open from the review: M3, L3, L5, L7.
+
+**Next**
+
+1. The owner tests the `1.0.2-test.N` download on a Sunday.
+2. If good: set `package.json` and the manifest to 1.0.2 (`store-tag.yaml` tags `v1.0.2`). The owner submits it in the Developer Portal and promotes it to Production.
+3. Later: M3 (with an upgrade script), L3, L5 and L7, then the recovery/endurance checklist.
+
+**Decisions**
+
+- No version bump until the owner approves the test build.
+
 ## 2026-11-19 (later) · Claude Code
 
 **What changed**

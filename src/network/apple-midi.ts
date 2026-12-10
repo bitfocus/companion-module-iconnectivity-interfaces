@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto'
 const SIGNATURE = 0xffff
 const COMMAND = { invitation: 0x494e, accepted: 0x4f4b, rejected: 0x4e4f, end: 0x4259, sync: 0x434b } as const
 export const APPLE_MIDI_RETRY_MS = 2000
+const SOCKET_CLOSE_TIMEOUT_MS = 1000
 export const APPLE_MIDI_SESSION_TIMEOUT_MS = 7000
 
 export type AppleMidiRole = 'initiator' | 'responder'
@@ -265,13 +266,14 @@ export class AppleMidiSession extends EventEmitter {
 	}
 
 	async open(): Promise<void> {
-		this.close()
+		await this.close()
 		await this.bindPair(this.options.localPort)
 		this.timer = setInterval(() => this.maintain(), APPLE_MIDI_RETRY_MS)
 		this.maintain()
 	}
 
-	close(): void {
+	/** Ends the session and resolves once both UDP sockets have released their ports. */
+	async close(): Promise<void> {
 		if (this.timer) clearInterval(this.timer)
 		this.timer = undefined
 		const control = this.control
@@ -282,8 +284,7 @@ export class AppleMidiSession extends EventEmitter {
 		this.control = undefined
 		this.data = undefined
 		this.resetPeer('Session closed')
-		this.endAndCloseSocket(control, peerControl, end)
-		this.endAndCloseSocket(data, peerData, end)
+		await Promise.all([this.endAndCloseSocket(control, peerControl, end), this.endAndCloseSocket(data, peerData, end)])
 	}
 	send(midi: readonly number[]): void {
 		if (!this.status.connected || !this.data || !this.peerData) throw new Error('RTP-MIDI session is not connected')
@@ -417,17 +418,34 @@ export class AppleMidiSession extends EventEmitter {
 			if (error) this.handleSocketError(error)
 		})
 	}
-	private endAndCloseSocket(
+	private async endAndCloseSocket(
 		socket: Socket | undefined,
 		peer: RemoteInfo | undefined,
 		packet: Buffer | undefined,
-	): void {
+	): Promise<void> {
 		if (!socket) return
-		if (!peer || !packet) {
-			socket.close()
-			return
-		}
-		socket.send(packet, peer.port, peer.address, () => socket.close())
+		// Never let a reconnect wait forever on a socket that does not report its close.
+		const closeSocket = async (): Promise<void> =>
+			new Promise((resolve) => {
+				const fallback = setTimeout(resolve, SOCKET_CLOSE_TIMEOUT_MS)
+				const done = (): void => {
+					clearTimeout(fallback)
+					resolve()
+				}
+				try {
+					socket.close(done)
+				} catch {
+					done() // already closed
+				}
+			})
+		if (!peer || !packet) return closeSocket()
+		return new Promise((resolve) => {
+			try {
+				socket.send(packet, peer.port, peer.address, () => void closeSocket().then(resolve))
+			} catch {
+				void closeSocket().then(resolve)
+			}
+		})
 	}
 	private handleSocketError(error: Error): void {
 		this.resetPeer(`UDP socket error: ${error.message}`)

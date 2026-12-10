@@ -93,7 +93,7 @@ One test file: `yarn build && node --test tests/<name>.test.mjs`. To run it for 
 - The download page published 1.0.1 as Latest on 2026-11-18.
 - 1.0.x has the same module code as 0.15.3, which the owner ran in live use without issues.
 
-**Trusted for live use (Production):** 1.0.1, confirmed by the owner on 2026-11-19. Candidate: none.
+**Trusted for live use (Production):** 1.0.1, confirmed by the owner on 2026-11-19. **Candidate:** the 1.0.2 test builds (`1.0.2-test.N` on the download page): reliability fixes M1, M2, L1, L2, L4 and L6, waiting for the owner's live test.
 
 **Working:**
 
@@ -102,7 +102,7 @@ One test file: `yarn build && node --test tests/<name>.test.mjs`. To run it for 
 - PlayAUDIO1U Scene A/B recall and feedback, including Scene B at startup.
 - Running alongside Auracle.
 - MIDI send/receive, Clock BPM, Generic MIDI-compatible variables.
-- 102 automated tests.
+- 110 automated tests.
 
 **Half-built or untested:**
 
@@ -113,17 +113,11 @@ One test file: `yarn build && node --test tests/<name>.test.mjs`. To run it for 
 - PlayAUDIO12 failover.
 - Full routing, meters and audio control are not implemented.
 
-**Known bugs (from the 1.0.0 review, not blocking; they change behaviour, so they need a hardware-tested build):**
+**Known bugs (from the 1.0.0 review, not blocking):** M1, M2, L1, L2, L4 and L6 are fixed in the 1.0.2 Candidate (each with a test that fails on 1.0.1). Still open:
 
-- M1: saving settings with a fixed local RTP port fails (port still in use).
-- M2: the preset name can stay stale on the configuration-port and responder paths.
-- M3: legacy snapshot/Scene type uses numeric ids.
-- L1: a log line repeats every 3 s when notification registration fails.
-- L2: every packet republishes all variables.
+- M3: legacy snapshot/Scene type uses numeric ids (changing them needs an upgrade script, since 1.0.x is published).
 - L3: the Scene 1/2 translation is applied to PlayAUDIO12.
-- L4: the USB MIDI library import stops the module on Linux without ALSA.
 - L5: USB never reads the current preset/Scene.
-- L6: a settings upgrade can reset a custom configuration port to 5002.
 - L7: `as never` casts on the action and feedback definitions.
 
 **Open question:** after updating Companion 5.0.7 → 5.1.0, the owner lost this module's IP address and settings, while other connections probably kept theirs (owner's recollection). The module never saves settings itself. Likely related to how Companion carried over a manually imported module version; not confirmed. Watch the next Companion update now that the module comes from the module list.
